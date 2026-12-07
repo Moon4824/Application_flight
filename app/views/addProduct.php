@@ -25,6 +25,7 @@
 
         <form action="/ajouter-produit" method="POST" enctype="multipart/form-data">
             <h1>Ajouter un Nouveau Produit</h1>
+            <?= \app\security\Csrf::field((int) (Flight::get('config')['security']['csrf_token_lifetime'] ?? 1800)) ?>
             <div>
                 <label for="nom">Nom du Produit:</label>
                 <input type="text" id="nom" name="nom" required>

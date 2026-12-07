@@ -61,7 +61,18 @@ $app->set('csp_nonce', $nonce);
 /**********************************************
  *           User Configuration               *
  **********************************************/
+$sessionSecure = getenv('SESSION_COOKIE_SECURE');
+
 return [
+	'app' => [
+		'upload_directory' => getenv('SOLFA_UPLOAD_DIRECTORY') ?: dirname(__DIR__, 2) . $ds . 'public' . $ds . 'images' . $ds . 'solfa',
+		'upload_url' => getenv('SOLFA_UPLOAD_URL') ?: '/images/solfa',
+	],
+	'security' => [
+		'csrf_token_lifetime' => max(60, (int) (getenv('CSRF_TOKEN_LIFETIME') ?: 1800)),
+		'session_lifetime' => max(60, (int) (getenv('SESSION_LIFETIME') ?: 7200)),
+		'session_secure' => $sessionSecure === false ? null : filter_var($sessionSecure, FILTER_VALIDATE_BOOLEAN),
+	],
 	/**************************************
 	 *         Database Settings          *
 	 **************************************/

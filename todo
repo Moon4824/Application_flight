@@ -1,0 +1,80 @@
+Voici un **TODO détaillé** pour développer **`slofa_app`** en **Flight PHP + SQLite**, aligné sur tes **10 fondamentaux**, leurs **pièges**, et les tables exactes de ton schéma (`role`, `user`, `compositeur`, `categorie`, `solfa`, `corbeille`, `vue_solfa`).
+
+---
+
+### Points d’attention liés à ton schéma SQLite
+
+* **Corbeille vs suppression logique :** La table `solfa` n’a pas de colonne `supprime` ; l’état « en corbeille » est représenté par la présence dans `corbeille`. Toutes les requêtes de liste active doivent donc exclure les `solfa_id` présents dans `corbeille` (`NOT EXISTS (SELECT 1 FROM corbeille c WHERE c.solfa_id = s.id)`).
+* **Rôles en base :** Ton `INSERT` initialise `'admin'` et `'utilisateur'`. Assigne `'utilisateur'` par défaut lors de l’inscription (et jamais le `role_id` envoyé par le client).
+* **Historique & statistiques :** `vue_solfa` permet d’alimenter l’historique de consultation par utilisateur/partition et les indicateurs du tableau de bord.
+
+---
+
+### TODO détaillé par fondamental (Flight PHP + SQLite)
+
+#### 0. Socle technique Flight PHP & SQLite
+
+* Initialiser le projet Flight PHP, la connexion PDO SQLite (`sqlite:database/slofa_app.sqlite`) avec `PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION` et exécuter `PRAGMA foreign_keys = ON;` à chaque connexion.
+* Mettre en place un helper de génération et vérification de **jeton CSRF** en session (`$_SESSION['csrf_token']`) pour tous les formulaires `POST` et actions sensibles.
+* Configurer les variables d’environnement / constantes (chemin upload `lien_image`, durée de vie des jetons/sessions).
+
+#### 1. Authentification (`user`, `role`)
+
+* **Inscription (`POST /register`) :** Valider `nom`, `prenom`, `email` (unicité), `mot_de_passe` ; hacher avec `password_hash($mdp, PASSWORD_DEFAULT)` ; forcer `role_id` sur `'utilisateur'`.
+* **Connexion & déconnexion (`POST /login`, `POST /logout`) :** Vérifier avec `password_verify()` ; régénérer l’ID de session (`session_regenerate_id(true)`) ; détruire proprement la session à la déconnexion.
+* **Jetons :** Si tu utilises des jetons API ou « se souvenir de moi », générer un jeton aléatoire (`random_bytes(32)`), stocker son **hash** en base avec une **date d’expiration** (`expires_at`) et vérifier l’expiration à chaque requête.
+* **Éviter les pièges :** Jamais de mot de passe en clair, jamais de jeton sans expiration, et message générique type *« Identifiants invalides »* (ne pas révéler si l’email existe ou non).
+
+#### 2. Autorisation (`role`, `user`, `solfa`, `vue_solfa`, `corbeille`)
+
+* **Rôles & middleware Flight :** Créer un middleware/hook `before` vérifiant l’authentification et le rôle (`admin` vs `utilisateur`) sur les pages protégées et les routes API.
+* **Droits par action :** Par exemple, `utilisateur` peut consulter/rechercher les `solfa` actifs et gérer son propre historique (`vue_solfa`), tandis que `admin` gère `compositeur`, `categorie`, la création/modification de `solfa`, la `corbeille` et les utilisateurs.
+* **Propriété des données :** Filtrer systématiquement par `user_id = :user_id` sur les données personnelles (historique `vue_solfa`, profil).
+* **Éviter les pièges :** Ne jamais se fier uniquement au masquage HTML/CSS, ignorer tout `role_id` envoyé dans `$_POST`/`$_GET`, protéger toutes les routes API, vérifier l’ID ciblé côté serveur, et garder un périmètre de rôles simple (`admin`, `utilisateur`).
+
+#### 3. Navigation
+
+* **Menu principal dynamique :** Adapter les liens affichés selon le rôle connecté (ex. liens *Corbeille* et *Gestion catégories/compositeurs* visibles uniquement pour `admin`).
+* **Routes & accueil :** Définir une route claire par écran (`GET /`, `GET /solfas`, `GET /solfas/{id}`, `GET /corbeille`, `GET /profil`, etc.) et une page d’accueil pertinente selon l’état de connexion.
+* **Fil d’Ariane & 404 :** Afficher un fil d’Ariane sur les sous-écrans (`Accueil > Solfas > Titre`) et enregistrer une route/handler `Flight::map('notFound', ...)` pour une page **404 personnalisée** avec lien de retour.
+* **Éviter les pièges :** Éviter les liens cassés, prévoir un retour clair (vers la liste ou l’accueil), conserver le contexte (filtres/page) lors des navigations, et limiter la profondeur des menus.
+
+#### 4. Liste des solfas (`solfa`, `compositeur`, `categorie`, `corbeille`)
+
+* **Affichage & requêtes :** Lister les `solfa` actifs (hors `corbeille`) avec `JOIN compositeur` et `JOIN categorie` (éviter le N+1 en récupérant `compositeur.nom` et `categorie.nom` dans la même requête).
+* **Recherche, filtres, tri et pagination :** Gérer en `GET` la recherche (`titre`, `tonalite`, `parole`), les filtres (`categorie_id`, `compositeur_id`), le tri (`titre`, `tonalite`, `compositeur`, `categorie` sur une liste blanche de colonnes autorisées) et la pagination (`LIMIT` / `OFFSET` + comptage total).
+* **Sauvegarde de la recherche :** Conserver les paramètres de filtre/tri/page dans l’URL (`GET`) et/ou en session pour les restaurer au retour depuis une fiche détail.
+* **Éviter les pièges :** Ne pas charger toute la table sans pagination, appliquer un `debounce` côté JS sur la saisie de recherche, trier sur l’ensemble des résultats filtrés (pas seulement la page courante), et afficher un message clair si la liste est vide.
+
+#### 5. Détail d’un solfa (`solfa`, `compositeur`, `categorie`, `vue_solfa`, `corbeille`)
+
+* **Fiche complète (`GET /solfas/{id}`) :** Afficher `titre`, `tonalite`, `parole`, `lien_image`, `compositeur.nom`, `categorie.nom`, l’historique/compteur de vues (`vue_solfa`), les actions autorisées (`Modifier`, `Mettre en corbeille`, `Retour à la liste`) et enregistrer une entrée dans `vue_solfa` (`solfa_id`, `user_id`).
+* **Éviter les pièges :** Retourner une 404 propre si `id` n’existe pas ou est en corbeille, éviter les requêtes multiples inutiles, ne jamais exposer de données sensibles (`mot_de_passe`, emails d’autres utilisateurs), masquer/bloquer les actions sans droit, et garder l’URL `/solfas/{id}` partageable.
+
+#### 6. Formulaires (`solfa`, `compositeur`, `categorie`, `user`)
+
+* **Champs & validation :** Utiliser des types HTML adaptés (`text`, `select`, `textarea`, `file` pour l’image) et valider **côté serveur** (obligatoires, formats, existence des clés étrangères `compositeur_id` et `categorie_id`, type/taille de l’image).
+* **UX & sécurité (`POST`) :** Inclure le champ caché `_csrf_token`, pré-remplir les valeurs par défaut (en édition) ou les anciennes saisies (`old`) en cas d’erreur, proposer `Annuler` et `Enregistrer`, et afficher des messages d’erreur précis par champ.
+* **Éviter les pièges :** Ne jamais compter uniquement sur la validation JS, éviter les messages vagues, bloquer les doubles soumissions via le jeton CSRF (et désactivation temporaire du bouton côté client), conserver la saisie après erreur, et découper les formulaires longs si nécessaire.
+
+#### 7. Suppression & Corbeille (`corbeille`, `solfa`)
+
+* **Confirmation & contrôle :** Demander confirmation (modale ou page de confirmation) et vérifier les droits (`admin`) avant toute suppression.
+* **Mise en corbeille & restauration :** Pour « supprimer » un solfa, insérer `(solfa_id)` dans `corbeille` ; dans l’écran **Corbeille**, permettre la **restauration** (`DELETE FROM corbeille WHERE solfa_id = :id`) ou la **suppression définitive** (`DELETE FROM solfa WHERE id = :id`).
+* **Éviter les pièges :** Vérifier l’impact des `ON DELETE RESTRICT` (`compositeur`, `categorie`) et `ON DELETE CASCADE` (`corbeille`, `vue_solfa`) ainsi que les fichiers liés (`lien_image`) lors d’une suppression définitive, et tracer l’action (ex. log applicatif ou table dédiée).
+
+#### 8. Tableau de bord (`solfa`, `compositeur`, `categorie`, `corbeille`, `vue_solfa`, `user`)
+
+* **Indicateurs & graphiques :** Afficher des indicateurs clés cohérents avec les listes (ex. nombre de solfas actifs, nombre en corbeille, total de vues `vue_solfa`, répartition par catégorie ou compositeur), un filtre de période si pertinent, des alertes utiles (ex. solfas en corbeille ou sans image) et des raccourcis vers les actions fréquentes.
+* **Éviter les pièges :** Limiter le nombre d’indicateurs, indiquer la période/date des chiffres, éviter les requêtes lourdes non indexées (tes index sur `solfa`, `corbeille`, `vue_solfa` aident déjà), choisir un graphique adapté à la donnée, et utiliser les mêmes règles de filtrage que les listes pour garantir des totaux identiques.
+
+#### 9. Profils et paramètres (`user`)
+
+* **Gestion du profil :** Permettre à l’utilisateur connecté de modifier `nom`, `prenom`, `email` (avec vérification d’unicité) et son **mot de passe** (en exigeant obligatoirement la saisie et la vérification de l’ancien mot de passe).
+* **Éviter les pièges :** Ne jamais changer le mot de passe sans vérifier l’ancien, et ne jamais autoriser un utilisateur à modifier son propre `role_id`.
+
+#### 10. Retour utilisateur
+
+* **Feedback systématique :** Afficher des messages flash de succès ou d’erreur après chaque action `POST`, un indicateur de chargement lors des appels asynchrones (ex. recherche/filtrage), un état « liste vide » explicite, et des notifications claires.
+
+---

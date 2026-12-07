@@ -2,6 +2,7 @@
 
 use app\controllers\ApiExampleController;
 use app\controllers\WelcomeController;
+use app\middlewares\CsrfMiddleware;
 use app\middlewares\SecurityHeadersMiddleware;
 use flight\Engine;
 use flight\net\Router;
@@ -45,4 +46,4 @@ $router->group('', function(Router $router) use ($app) {
 
 	
 	
-}, [ SecurityHeadersMiddleware::class ]);
+	}, [ SecurityHeadersMiddleware::class, CsrfMiddleware::class ]);

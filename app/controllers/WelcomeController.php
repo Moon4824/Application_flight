@@ -33,17 +33,17 @@ class WelcomeController
         // Gestion de l'upload de l'image
         $imagePath = null;
         if (isset($_FILES['image']) && $_FILES['image']['error'] === UPLOAD_ERR_OK) {
-            $uploadDir = __DIR__ . '/../../public/uploads/';
-            $fileName = basename($_FILES['image']['name']); 
+            $uploadConfig = Flight::get('config')['app'];
+            $uploadDir = rtrim($uploadConfig['upload_directory'], DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+            $extension = strtolower(pathinfo($_FILES['image']['name'], PATHINFO_EXTENSION));
+            $fileName = bin2hex(random_bytes(16)) . ($extension !== '' ? '.' . $extension : '');
             $targetPathServer = $uploadDir . $fileName;
 
             if (!is_dir($uploadDir)) {
                 mkdir($uploadDir, 0755, true);
             }
-            $imagePath = $uploadDir . basename($_FILES['image']['name']);
-
             if (move_uploaded_file($_FILES['image']['tmp_name'], $targetPathServer)) {
-                $imagePath = '/uploads/'.$fileName;
+                $imagePath = rtrim($uploadConfig['upload_url'], '/') . '/' . $fileName;
 
             } else {
                 Flight::redirect('/addProduct?error=upload_failed');
